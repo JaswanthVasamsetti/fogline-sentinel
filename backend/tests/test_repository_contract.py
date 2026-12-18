@@ -207,8 +207,11 @@ class DynamoContractTests(RepositoryContract, unittest.TestCase):
             (canceled("None", "None", "ConditionalCheckFailed"), True),
             (canceled("None", "TransactionConflict", "None"), True),
             (canceled("ProvisionedThroughputExceeded", "None", "None"), True),
+            (canceled("None", "ThrottlingError", "None"), True),
+            (canceled("ThrottlingError", "None", "None"), True),
             (canceled("None", "ValidationError", "None"), False),
             (canceled("None", "ConditionalCheckFailed", "None"), False),
+            (canceled("None", "FutureReason", "None"), False),
             (ClientError("TransactionCanceledException"), False),
             (canceled("None", "TransactionConflict"), False),
             (ClientError("TransactionCanceledException", [{"Code": "None"}, {}, {"Code": "None"}]), False),
@@ -380,16 +383,52 @@ class DynamoContractTests(RepositoryContract, unittest.TestCase):
         self.assertEqual(self.repo.current()[0]["version"], 3)
         self.assertEqual(len(self.repo.events()), 3)
 
+    def test_forced_same_version_and_conflicting_request_races(self):
+        for shared_id in (False, True):
+            with self.subTest(shared_id=shared_id):
+                client = MemoryDynamo()
+                repo = DynamoDBRepository(client, "test", max_attempts=10, sleep=lambda _: None)
+                client.current_barrier = threading.Barrier(2)
+                def attempt(i):
+                    try:
+                        return repo.assign("FLS-NI-001", "Team " + str(i),
+                                           "shared" if shared_id else "r" + str(i), 0)
+                    except AssignmentConflict:
+                        return None
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(attempt, range(2)))
+                self.assertEqual(sum(result is not None for result in results), 1)
+                self.assertEqual(repo.current()[0]["version"], 1)
+                self.assertEqual(len(repo.events()), 1)
+                self.assertEqual(len(client.items), 3)
+
+    def test_timeout_exhaustion_returns_503(self):
+        self.client.failures.extend(["timeout"] * 3)
+        repo = DynamoDBRepository(self.client, "test", max_attempts=3, sleep=lambda _: None)
+        with patch("app.get_repository", return_value=repo):
+            response = lambda_handler({"path": "/api/assignments", "httpMethod": "POST",
+                                       "body": json.dumps({"asset_id": "FLS-NI-001", "assignee": "A",
+                                                           "request_id": "one", "expected_version": 0})})
+        self.assertEqual(response["statusCode"], 503)
+        self.assertEqual(json.loads(response["body"]), {"error": "Assignment storage unavailable"})
+        self.assertEqual(self.client.items, {})
+        self.assertEqual(len(self.client.transactions), 3)
+        self.assertEqual(len({tx["ClientRequestToken"] for tx in self.client.transactions}), 1)
+
     def test_equal_timestamp_order_across_pages(self):
         fixed = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        with patch("dynamodb_repository.datetime") as clock:
+        with patch("dynamodb_repository.datetime", wraps=datetime) as clock:
             clock.now.return_value = fixed
             self.repo.assign("asset-a", "A", "r1")
             self.repo.assign("asset-b", "B", "r2")
             self.repo.assign("asset-b", "C", "r3")
             self.repo.assign("asset-c", "D", "r4")
-        self.assertEqual([(e["asset_id"], e["version"]) for e in self.repo.events()],
+        with patch.object(self.client, "query", wraps=self.client.query) as query:
+            events = self.repo.events()
+        self.assertEqual([(e["asset_id"], e["version"]) for e in events],
                          [("asset-c", 1), ("asset-b", 2), ("asset-b", 1), ("asset-a", 1)])
+        self.assertGreater(query.call_count, 1)
+        self.assertIn("ExclusiveStartKey", query.call_args_list[1].kwargs)
 
 
 class SelectionTests(unittest.TestCase):
@@ -412,6 +451,19 @@ class SelectionTests(unittest.TestCase):
              patch("app.database_path", side_effect=AssertionError("Unexpected SQLite fallback")):
             with self.assertRaises(StorageUnavailable):
                 get_repository()
+
+    def test_missing_hosted_configuration_returns_503_without_sqlite(self):
+        with patch("app.os.environ", {"FOGLINE_STORAGE": "dynamodb", "FOGLINE_DYNAMODB_TABLE": ""}), \
+             patch("app.database_path", side_effect=AssertionError("SQLite must not be selected")), \
+             patch("app.SQLiteRepository", side_effect=AssertionError("SQLite must not be opened")):
+            responses = [
+                lambda_handler({"path": "/api/dashboard", "queryStringParameters": {"mode": "synthetic"}}),
+                lambda_handler({"path": "/api/assignments", "httpMethod": "POST",
+                                "body": json.dumps({"asset_id": "FLS-NI-001", "assignee": "A"})}),
+            ]
+        for response in responses:
+            self.assertEqual(response["statusCode"], 503)
+            self.assertEqual(json.loads(response["body"]), {"error": "Assignment storage unavailable"})
 
 
 if __name__ == "__main__":
