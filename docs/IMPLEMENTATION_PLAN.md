@@ -1,3 +1,17 @@
+# Winter Hacks — current priorities
+
+1. Preserve the verified local application. The API base is configurable and the HTTP API v2 adapter is locally tested.
+2. Rebuild the Lambda ZIP from pinned dependencies on a machine with package-index access. Confirm the artifact and Python 3.12 compatibility before release.
+3. Complete the separately reviewed infrastructure template and deployment prerequisites in [DEPLOYMENT.md](DEPLOYMENT.md). No AWS resources have been provisioned.
+4. After explicit approval, deploy in `ap-southeast-2`, verify the actual hosted API, persistence and frontend, and capture real AWS usage for the submission video.
+5. Retain the synthetic-data disclosures and unvalidated-score limitation. Use [the submission draft](WINTER_HACKS_SUBMISSION.md) for the three-minute recording.
+
+Local checks: 56 backend tests, 9 frontend tests and both production builds passed. Package creation was blocked by PyPI name resolution. Hosted integration and infrastructure validation remain unverified.
+
+The historical plan below records earlier milestones.
+
+---
+
 # FogLine Sentinel — Implementation Plan
 
 This plan covers the 20 requirement groups in `PROJECT_STATUS.md`. Current-state labels are based on inspected files and the evidence recorded there. No AWS resources are authorized by this plan; deployment requires separate explicit user approval after cost/security review.

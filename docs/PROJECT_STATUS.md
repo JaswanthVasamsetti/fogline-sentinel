@@ -1,3 +1,17 @@
+# Winter Hacks preparation — current status
+
+**Local verification:** Backend tests passed 56/56 using Python 3.11.9, including 3/3 HTTP API adapter tests. Frontend tests were previously reported as 9/9 passed. TypeScript and Vite production builds passed with both a placeholder API base and the default local base. The placeholder appeared in the generated bundle. Provider and DynamoDB tests use doubles; no hosted behavior was verified.
+
+**Packaging:** `build/fogline-lambda.zip` was successfully created and ZIP integrity passed. The archive contains 2,667 files, 14,268,418 bytes compressed and 20,262,772 bytes uncompressed. `lambda_entry.py`, `app.py`, `persistence.py`, and `dynamodb_repository.py` are present. No `.so`, `.pyd`, or `.dll` files were found. The handler is `lambda_entry.handler`. Python 3.12 is the proposed Lambda runtime; compatibility with that runtime has not been directly verified. The local interpreter was Python 3.11.9.
+
+The earlier PyPI DNS failure was historical and is superseded by the successful package creation and ZIP checks above.
+
+**Deployment:** No infrastructure template exists and no AWS resources have been deployed. Infrastructure preparation, validation, deployment approval and hosted smoke tests remain outstanding. Hosted behavior and access controls remain unverified. See [DEPLOYMENT.md](DEPLOYMENT.md) and the [submission draft](WINTER_HACKS_SUBMISSION.md).
+
+The historical records below describe earlier milestones and may contain superseded status statements.
+
+---
+
 # FogLine Sentinel — Project Status
 
 **Status date:** 2026-12-18

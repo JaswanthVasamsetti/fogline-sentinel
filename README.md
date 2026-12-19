@@ -1,51 +1,66 @@
 # FogLine Sentinel
 
-Local-first environmental risk monitoring and inspection prioritization demo for synthetic Northern India transmission assets.
+FogLine Sentinel is a local-first demonstration dashboard for transmission inspection prioritization in Northern India. It combines weather-model estimates with illustrative asset factors and presents an explainable ranked worklist.
 
-## Implementation plan
+## Architecture
 
-1. Provide a Python Lambda-compatible API with a local HTTP adapter and shared provider schema.
-2. Add deterministic synthetic assets, normal/elevated/unavailable scenarios, explainable weighted scoring, and explicit quality/provenance.
-3. Render a responsive React dashboard with ranked assets, map-style plot, details, alerts, history, and assignment controls.
-4. Test score boundaries, source provenance, fallback and stale handling, and API responses locally.
-5. Consider API Gateway, Lambda, DynamoDB, and S3 deployment only after local acceptance and explicit approval.
+React + Vite + TypeScript calls a Python Lambda-compatible API. The local HTTP adapter runs on port 8000 and Vite proxies `/api` to it. SQLite is the local default. An offline-tested DynamoDB adapter is available through explicit configuration for a future hosted demonstration. The proposed hosted architecture uses CloudFront and S3 for the frontend and API Gateway, Lambda and DynamoDB for the API and persistence. No hosted deployment has been verified.
 
-## Risk model
+## Run locally
 
-`R = 0.35M + 0.25P + 0.15Va + 0.15D + 0.10C`
-
-Each component is normalized to 0–100 and the weighted result remains in that range. Categories are Low (0–24.99), Medium (25–49.99), High (50–74.99), and Critical (75–100). Factors are transparent demonstration heuristics, not calibrated engineering measurements. This score is not a validated flashover probability and must not drive automatic grid control.
-
-## Local setup (Windows PowerShell)
-
-Requirements: Python 3.11+, Node.js 20+, and npm. No AWS credentials or AWS resources are needed.
+From the project root in PowerShell
 
 ```powershell
-cd C:\Users\jaswa\Documents\Codex\2026-12-17\fogline-sentinel
-python -m unittest discover -s backend\tests -v
+python -B -m unittest discover -s backend\tests -v
 python backend\local_server.py
 ```
 
-In another PowerShell window:
+In another window
 
 ```powershell
-cd C:\Users\jaswa\Documents\Codex\2026-12-17\fogline-sentinel\frontend
-npm.cmd install
+Set-Location frontend
+npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the Vite URL printed by npm. Select `normal`, `elevated-risk`, or `unavailable` to inspect deterministic scenarios. The local server exposes `GET /api/dashboard`, `GET /api/assets/{id}`, `GET /api/events`, and `POST /api/assignments` on port 8000; Vite proxies `/api` there.
+Open the URL printed by Vite. No AWS credentials are required for local use.
 
-Open-Meteo Forecast API (`https://api.open-meteo.com/v1/forecast`) supplies backend-requested model estimates for the four existing illustrative asset coordinates. It requests current 2 m temperature, relative humidity, and 10 m wind speed in Celsius and km/h using `Asia/Kolkata`. The provider uses a 4-second timeout. Model timestamps and retrieval timestamps are returned separately. These are model-derived estimates, not direct sensor observations. The API does not request live air quality; PM2.5 displayed in deterministic demo scenarios is synthetic only and is not used as a live measurement.
+## Verification
 
-## Data modes and configuration
+```powershell
+python -B -m unittest discover -s backend\tests -v
+Set-Location frontend
+npm.cmd test
+npm.cmd run build
+```
 
-- Default local mode is deterministic synthetic data; it makes no external calls.
-- In the dashboard choose **Open-Meteo live** to request current model data. If the provider fails or returns no usable readings, the API returns the selected deterministic scenario with `provenance: synthetic_fallback`, a fallback quality flag, and the attempted-provider details.
-- Use `?mode=live` or `?mode=synthetic` on `/api/dashboard`, or set `FOGLINE_DATA_MODE=live|synthetic` for the local server default. Query parameters override the environment setting.
-- In synthetic mode, select normal, elevated-risk, or unavailable scenarios. Elevated-risk is intentionally flagged stale; unavailable returns missing data. All scenario values are deterministic for a given request timestamp and marked synthetic.
-- No API key is needed. Requests run in the Python backend only. Provider errors, malformed responses, missing fields, invalid ranges, and stale model timestamps are surfaced through safe quality flags; unusable responses trigger fallback.
+## Data and risk
 
-Weather and the illustrative risk factors are not calibrated operational measurements. Weather alone does not establish flashover probability, and this demonstration prioritization score must not control grid operations. Open-Meteo availability, model coverage, latency, and terms should be reviewed before operational use.
+Open-Meteo supplies temperature, humidity and wind model estimates, not direct sensor observations. The humidity-to-moisture mapping is an unvalidated demo proxy. Assets, coordinates, maintenance history and pollution factors are synthetic. Live pollution is not requested. Unavailable weather triggers an explicitly labelled deterministic synthetic fallback. Synthetic scenarios include normal, elevated-risk and unavailable.
 
-Assignments and events in this slice are in-memory and reset on restart. All assets and maintenance records are synthetic. AWS deployment and billable resources are out of scope.
+`R = 0.35M + 0.25P + 0.15Va + 0.15D + 0.10C`
+
+M is moisture, P pollution, Va vulnerability, D degradation and C consequence. Categories are Low below 25, Medium below 50, High below 75 and Critical through 100. Scores are demonstration heuristics, not validated failure probabilities. They must never automatically control electrical infrastructure.
+
+## API routes
+
+- `GET /api/dashboard?mode=synthetic&scenario=normal` or `mode=live`
+- `GET /api/assets/{id}`
+- `GET /api/events`
+- `POST /api/assignments` with `asset_id`, `assignee`, optional `request_id` and `expected_version`
+
+A new assignment returns 201, an identical replay 200, invalid input 400, a conflict 409 and unavailable storage 503. Local assignment history persists in SQLite. Client request IDs support safe replay.
+
+## Build and deployment preparation
+
+See [deployment preparation](docs/DEPLOYMENT.md) for packaging, configuration and release steps. Set `VITE_API_BASE_URL` to the public API base including `/api` when building for a hosted environment. Leave it unset for the local proxy. Infrastructure provisioning is pending.
+
+## Three-minute demo
+
+1. Introduce the coordinator and illustrative region.
+2. Show the ranked worklist, factor explanations and data-quality details.
+3. Switch to live mode and inspect model provenance or explicit fallback.
+4. Assign a demo inspection and show the event history.
+5. Show verified hosted services only after deployment has been approved and tested.
+
+See [submission draft and video script](docs/WINTER_HACKS_SUBMISSION.md), [project status](docs/PROJECT_STATUS.md), and [implementation plan](docs/IMPLEMENTATION_PLAN.md).

@@ -1,12 +1,13 @@
 import {useEffect,useRef,useState} from 'react';
 import {SourceDetails,ComponentDetails} from './QualityDetails';
+import {API_BASE} from './api';
 type Asset={id:string;name:string;district:string;lat:number;lon:number;type:string;assigned_to:string|null;assignment_version?:number;risk:{score:number;category:string;component_metadata?:Record<string,{provenance:string;quality:string[];fallback_reason?:string;mapping:string}>;factors:{factor:string;score:number;weight:number;contribution:number}[]};maintenance:{date:string;note:string}[]};
 type Data={region:string;scenario:string;data_mode:string;generated_at:string;assets:Asset[];source:{provider:string;status:string;provenance:string;observation_kind?:string;observed_at:string|null;retrieved_at?:string;timezone?:string;quality?:string[];fallback_reason?:string;attempted_provider?:string;values:Record<string,{value:number;unit:string}|null>;pollution?:{status:string;provenance:string}};alerts:{id:string;asset_id:string;category:string;score:number;message:string}[];events:{asset_id:string;assignee:string;created_at:string}[];risk_model:{limitations:string}};
 const title=(s:string)=>s.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
 export default function App(){const [scenario,setScenario]=useState('normal'),[mode,setMode]=useState('synthetic'),[data,setData]=useState<Data|null>(null),[selected,setSelected]=useState(''),[assignee,setAssignee]=useState(''),[error,setError]=useState('');
 const pendingAssignment=useRef<{signature:string;id:string}|null>(null); const [assignmentMessage,setAssignmentMessage]=useState(''); const [saving,setSaving]=useState(false);
 const requestId=useRef(0); const [refreshing,setRefreshing]=useState(true);
-async function load(){const id=++requestId.current;setRefreshing(true);try{const r=await fetch(`/api/dashboard?scenario=${scenario}&mode=${mode}`);if(!r.ok)throw Error(`API ${r.status}`);const d=await r.json();if(id!==requestId.current)return;setData(d);setSelected(s=>d.assets.some((a:Asset)=>a.id===s)?s:d.assets[0]?.id);setError('')}catch(e){if(id===requestId.current){setError(String(e));setData(null)}}finally{if(id===requestId.current)setRefreshing(false)}}
+async function load(){const id=++requestId.current;setRefreshing(true);try{const r=await fetch(`${API_BASE}/dashboard?scenario=${scenario}&mode=${mode}`);if(!r.ok)throw Error(`API ${r.status}`);const d=await r.json();if(id!==requestId.current)return;setData(d);setSelected(s=>d.assets.some((a:Asset)=>a.id===s)?s:d.assets[0]?.id);setError('')}catch(e){if(id===requestId.current){setError(String(e));setData(null)}}finally{if(id===requestId.current)setRefreshing(false)}}
 useEffect(()=>{load();return ()=>{requestId.current++}},[scenario,mode]);
 async function assign(){
 if(!assignee.trim()||!data||saving)return;
@@ -16,7 +17,7 @@ const signature=JSON.stringify(payload);
 if(pendingAssignment.current?.signature!==signature)pendingAssignment.current={signature,id:crypto.randomUUID()};
 setSaving(true);setAssignmentMessage('');
 try{
-const r=await fetch('/api/assignments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,request_id:pendingAssignment.current.id})});
+const r=await fetch(`${API_BASE}/assignments`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,request_id:pendingAssignment.current.id})});
 if(r.ok){pendingAssignment.current=null;setAssignee('');setAssignmentMessage('Simulated assignment saved.');await load()}
 else if(r.status===409){pendingAssignment.current=null;setAssignmentMessage('Assignment changed. Review the refreshed version before retrying.');await load()}
 else setAssignmentMessage('Could not save simulated assignment. Retry to reuse the request ID.');
